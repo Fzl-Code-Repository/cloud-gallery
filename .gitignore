@@ -21,3 +21,9 @@ data/
 .DS_Store
 Thumbs.db
 desktop.ini
+# verify/ 下的临时产物（脚本每次运行都会重新生成，不入库）
+verify/*.json
+verify/*.hdr
+verify/*.jpg
+verify/*.png
+verify/*.out
