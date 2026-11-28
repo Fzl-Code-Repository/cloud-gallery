@@ -1,0 +1,8 @@
+HTTP/1.1 302 
+Vary: Origin
+Vary: Access-Control-Request-Method
+Vary: Access-Control-Request-Headers
+Location: http://127.0.0.1:8082/mNJiE27
+Content-Length: 0
+Date: Sat, 28 Nov 2026 09:11:56 GMT
+

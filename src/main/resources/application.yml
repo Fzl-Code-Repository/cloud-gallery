@@ -54,7 +54,7 @@ gallery:
     secret: ${GALLERY_JWT_SECRET:cloud-gallery-dev-secret-please-override-in-production-2026}
     ttl: 12h
   share:
-    endpoint: http://127.0.0.1:8082/api/links
+    endpoint: http://127.0.0.1:8092/api/links
     connect-timeout-ms: 1000
     read-timeout-ms: 2000
     public-base-url: http://127.0.0.1:8083

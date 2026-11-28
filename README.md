@@ -264,7 +264,7 @@ StorageService (接口)
 
 ### 3. 分享降级策略（核心是「绝不让锦上添花的功能拖垮主链路」）
 
-外部短链服务（`127.0.0.1:8082`）是另一个项目，随时可能不在。规矩：
+外部短链服务（`127.0.0.1:8092`，即 shortlink 项目）是另一个项目，随时可能不在。规矩：
 
 ```
 create()
@@ -282,7 +282,7 @@ create()
   用 JDK `HttpClient` 就是为了能精确设 `connectTimeout`（`RestTemplate` 默认无限等）。
 - **`degraded` 显式暴露给前端**，让它能提示用户「短链服务暂时不可用，已用本地短码」。
 - **幂等**：同一张图重复分享返回同一条，不会每刷新一次就多一条记录。
-- 实测：8082 没启动时接口仍 **200**；8082 在时 `provider=EXTERNAL`（两种分支都有测试覆盖）。
+- 实测：8092 没启动时接口仍 **200**（`provider=LOCAL`、`degraded=true`）；8092 在时 `provider=EXTERNAL`、`degraded=false`（两种分支都有测试覆盖，且真机验证过）。
 
 > 踩过的坑：外部服务同时返回 `url`（**目标**地址）与 `shortUrl`（短链本身）。
 > 若取值顺序写错，接口看着成功、其实返回的是原图长链接。`ShareService` 里已把
@@ -329,6 +329,29 @@ mvn -B test
 
 测试用独立的 H2 内存库（`application-test.yml`），不污染 `./data/`。
 
+### 真机端到端（`verify/e2e.sh`）
+
+集成测试是 JVM 内的。另有一份跑在**已部署进程**上的验收脚本，用 curl 打真实 HTTP，
+对着 `http://127.0.0.1:8083` 的活进程走完整条链路：
+
+```bash
+bash verify/e2e.sh          # 22 项断言
+# ===== 结果：22 通过 / 0 失败 =====
+```
+
+覆盖：注册 → 建相册 → 现场生成真 PNG 上传（400×300，校验识别出的尺寸）→ 响应头
+`X-Upload-Duplicate: false` → 重传返回 200 命中去重 → 加入相册并核对 `images.length == 1`
+→ **三种尺寸都取回并校验 JPEG 魔数 `ffd8ff`**、解析 SOF0 确认 thumb 长边确实是 200、thumb 比 original 小
+→ 分享出短码 → **再分享一次短码不变**（幂等）→ `GET /s/{code}` 返回 302 且 `Location` 指向 shortlink
+→ 无 token 401 / 他人访问 403 / 他人分享被拒 → 删除 204、删后详情 404 → 健康检查。
+
+两个写脚本时踩的点，都是「断言口径必须对着代码核实，不能照着直觉写」：
+
+- 去重标记在响应头 `X-Upload-Duplicate`，**不在 body** 里；
+- 存储层把三种尺寸**一律转码成 JPEG**（带 alpha 的 PNG 写 JPEG 会抛
+  `Bogus input colorspace`，所以先铺白底再编码）。所以校验 `original` 也必须是
+  `ffd8ff`，用 PNG 魔数去断言会得到「原图是假图」的错误结论。
+
 > 一个值得记的坑：`TestRestTemplate` 默认的 `SimpleClientHttpRequestFactory` 走
 > `HttpURLConnection`，**不支持 PATCH**（会抛 `Invalid HTTP method: PATCH`），而且会自动
 > 跟随 302（把 `GET /s/{code}` 的断言搞乱）。改用 `JdkClientHttpRequestFactory` 两个问题一起解决。
@@ -343,6 +366,8 @@ cloud-gallery/
 ├── LICENSE                  # MIT
 ├── .gitignore
 ├── README.md
+├── verify/
+│   └── e2e.sh               # 真机端到端验收（22 项断言，跑在已部署进程上）
 └── src/
     ├── main/
     │   ├── java/com/fzl/gallery/
