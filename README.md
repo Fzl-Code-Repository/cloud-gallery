@@ -291,6 +291,37 @@ create()
 > 若取值顺序写错，接口看着成功、其实返回的是原图长链接。`ShareService` 里已把
 > `shortUrl` 排在 `url` 前面，并用 `ShareExternalIntegrationTest` 桩服务钉死这个顺序。
 
+#### 分享目标必须是「匿名能看」的地址（这条差点把分享功能做废）
+
+分享的语义不是「接口返回了 200」，而是**没有账号的人点开能不能看到图**。这里踩过两个坑，都出在同一个地方：
+
+**坑一：目标指向了需要登录的接口。** 最初 `createFresh()` 拼的目标是 `/api/images/{id}`，
+而这个端点挂在鉴权拦截器下面。于是 `GET /s/{code}` → `302 /api/images/207` → 匿名跟进去
+`401 {"status":401,"error":"unauthorized","message":"请先登录"}`。分享出去等于没分享。
+
+**坑二：修的时候把短码自己当成了目标。** 换成 `/files/...` 之后，降级分支里 `ShareLink` 只有一个
+`url` 字段可用，于是要么存 `/s/{code}`（`GET /s/{code}` 302 到它自己 —— 浏览器原地打转到超时），
+要么存 `/files/...`（前端拿到的「短链」其实是原图长地址，根本没缩短）。**一个字段表达两个概念，怎么存都是错的。**
+
+最终把两个概念拆开：
+
+| 字段 | 含义 | 降级时 |
+| --- | --- | --- |
+| `ShareLink.url` | 给用户看的**短链本身** | `{base}/s/{code}` |
+| `ShareLink.targetUrl` | 点开之后**去哪**（能力 URL） | `/files/<yyyymm>/<uuid>_original.jpg?size=original` |
+
+`/s/{code}` 跳的是 `targetUrl`，不是 `url`。
+
+为什么目标可以用 `/files/`：路径里带 32 位随机 stem，不可枚举，本身就是凭证（见 `FileController` 类注释）。
+真正的私有访问走 `/api/images/{id}/content`（带 token）。
+
+**老数据会自愈**：加 `target_url` 列之前落库的记录那列是 `null`，`ShareService.resolveTargetUrl()`
+会对这种记录现算一遍能力 URL，让**已经分享出去的链接重新可用**，不用等用户重新点一次分享。
+
+回归测试钉在 `ImageGalleryIntegrationTest.shareDegradesGracefully()` 的最后：
+不跟随 302、不拿 token，直接匿名取 `image.urls().original()`，断言 `200 + image/*` 且 body 非空。
+只断言「302 且 Location 不为空」是抓不到这个 bug 的——那两个断言在 bug 存在时也全绿。
+
 ### 4. 去重：按 `(owner, sha256)`，不是全库
 
 - 内容相同才去重，改个标题重传不会产生第二份磁盘文件。

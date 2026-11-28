@@ -370,6 +370,31 @@ class ImageGalleryIntegrationTest {
                 HttpMethod.GET, HttpEntity.EMPTY, String.class);
         assertThat(resolved.getStatusCode()).isEqualTo(HttpStatus.FOUND);
         assertThat(resolved.getHeaders().getLocation()).isNotNull();
+
+        // 关键断言：跳过去之后，**一个没有 token 的人能不能看到图**。
+        //
+        // 这里原本藏着一个真缺陷：降级分支把目标写成 /api/images/{id}，那个端点挂在鉴权
+        // 拦截器下面，所以分享出去的链接别人点开只看到
+        // {"status":401,"error":"unauthorized","message":"请先登录"} —— 分享等于没分享。
+        //
+        // 上面那些断言（200 / degraded / 302）一条都抓不到它，因为它们只是在问
+        // 「接口返回了什么」，而分享的真实语义是「匿名点开能不能看到图」。
+        String target = resolved.getHeaders().getLocation().toString();
+        assertThat(target).as("分享目标不能是需要登录的私人接口").doesNotContain("/api/images/");
+        assertThat(target).as("分享目标应该是 /files/ 下的能力 URL（匿名可读）").contains("/files/");
+
+        // 直接取那次上传返回的 original 地址去匿名访问 —— 它就是分享目标指向的同一个能力 URL。
+        // （不拿 location 原样去请求，是因为 location 里的 host:port 是 publicBaseUrl，
+        //  而测试跑在 RANDOM_PORT 上，两者端口不同。）
+        String path = image.urls().original();
+        ResponseEntity<byte[]> anonymous = rest.exchange(path, HttpMethod.GET,
+                new HttpEntity<>(new HttpHeaders()), byte[].class);
+        assertThat(anonymous.getStatusCode())
+                .as("匿名用户点开分享链接必须直接看到图，而不是被要求登录")
+                .isEqualTo(HttpStatus.OK);
+        assertThat(anonymous.getHeaders().getContentType()).isNotNull()
+                .matches((ct) -> ct.toString().startsWith("image/"), "分享目标应该返回图片");
+        assertThat(anonymous.getBody()).isNotEmpty();
     }
 
     // ------------------------------------------------------------------

@@ -8,7 +8,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RestController;
 
-import com.fzl.gallery.domain.ShareLink;
 import com.fzl.gallery.service.ImageService;
 import com.fzl.gallery.service.ShareService;
 import com.fzl.gallery.web.dto.HealthResponse;
@@ -45,12 +44,16 @@ public class MiscController {
     /**
      * 短链跳转。302 到实际地址，而不是返回 JSON：
      * 分享链接是要贴给人点的，点开应该直接看到图。
+     *
+     * <p>目标由 {@code shareService.resolveTargetUrl(code)} 算，不是直接读库里的 url ——
+     * url 是「给用户看的短链」，降级时它就是我自己的 /s/{code}，拿它去跳等于原地打转。
+     * 那个解析方法还会给老数据（加 target_url 列之前落库的）现算能力 URL，
+     * 让已经分享出去的链接重新可用。</p>
      */
     @GetMapping("/s/{code}")
     public ResponseEntity<Void> resolve(@PathVariable String code) {
-        ShareLink link = shareService.resolve(code);
         return ResponseEntity.status(HttpStatus.FOUND)
-                .location(URI.create(link.getUrl()))
+                .location(URI.create(shareService.resolveTargetUrl(code)))
                 .build();
     }
 }

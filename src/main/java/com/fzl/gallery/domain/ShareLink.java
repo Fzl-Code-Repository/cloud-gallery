@@ -44,9 +44,26 @@ public class ShareLink {
     @Column(nullable = false, length = 32, unique = true)
     private String code;
 
-    /** 完整可访问 URL：外部服务给我们什么就存什么；本地降级时是自己拼的 /s/{code}。 */
+    /**
+     * 给用户看的**短链本身**：外部服务返回的 shortUrl，本地降级时是我们自己的 /s/{code}。
+     *
+     * <p>这个字段是「展示用」的，不是跳转目标 —— 两者必须分开，否则降级时会写出
+     * 「/s/{code} 302 到 /s/{code}」的自环（浏览器转圈到超时）。跳转目标见 {@link #targetUrl}。</p>
+     */
     @Column(nullable = false, length = 500)
     private String url;
+
+    /**
+     * 短链**跳转目标**：图片的能力 URL（{@code /files/<yyyymm>/<uuid>_original.jpg?size=original}）。
+     *
+     * <p>为什么可以匿名直连：路径里带 32 位随机 stem，不可枚举，本身就是凭证
+     * （见 {@code FileController} 类注释）。用 {@code /api/images/{id}} 那种带鉴权的地址会
+     * 让分享出去的人只看到 401。</p>
+     *
+     * <p>允许为空是为了兼容加这个字段之前落库的老数据（ddl-auto=update 只能加列，不会回填）。</p>
+     */
+    @Column(name = "target_url", length = 500)
+    private String targetUrl;
 
     @Column(nullable = false, length = 16)
     private String provider;
@@ -61,10 +78,11 @@ public class ShareLink {
     protected ShareLink() {
     }
 
-    public ShareLink(Long imageId, String code, String url, Provider provider) {
+    public ShareLink(Long imageId, String code, String url, String targetUrl, Provider provider) {
         this.imageId = imageId;
         this.code = code;
         this.url = url;
+        this.targetUrl = targetUrl;
         this.provider = provider.name();
         this.degraded = provider == Provider.LOCAL;
         this.createdAt = Instant.now();
@@ -84,6 +102,16 @@ public class ShareLink {
 
     public String getUrl() {
         return url;
+    }
+
+    /** 跳转目标。老数据没有这个字段，退回 url。 */
+    public String getTargetUrl() {
+        return targetUrl != null ? targetUrl : url;
+    }
+
+    /** 这条记录自己知道跳转目标吗（还是加 target_url 列之前的老数据）。 */
+    public boolean hasExplicitTarget() {
+        return targetUrl != null && !targetUrl.isBlank();
     }
 
     public String getProvider() {

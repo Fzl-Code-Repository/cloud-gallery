@@ -84,8 +84,13 @@ public class ShareService {
     }
 
     private ShareResponse createFresh(Image image) {
-        String targetUrl = properties.getShare().getPublicBaseUrl()
-                + "/api/images/" + image.getId();
+        // 分享目标必须是**不需要登录**的地址。
+        //
+        // 这里原来写的是 /api/images/{id}，那个端点挂在鉴权拦截器下面，所以任何人点开分享链接
+        // 看到的都是 {"status":401,"error":"unauthorized","message":"请先登录"} —— 分享等于没分享。
+        // 正确的目标是 /files/ 下的能力 URL：路径里带 32 位随机 stem，不可枚举，本身就是凭证，
+        // 所以它能匿名直连。用 original 那一档，分享出去的是原图。
+        String targetUrl = capabilityUrl(image);
 
         // 第一步：尝试外部服务。整个调用包在 try 里，兜住一切。
         ShareLink external = tryExternal(image.getId(), targetUrl);
@@ -94,10 +99,16 @@ public class ShareService {
         }
 
         // 第二步：降级。本地短码落库，保证 /s/{code} 可解析。
+        //
+        // 一行里要存两个不同的东西：给人看的短链（url）和点开之后去哪（targetUrl）。
+        // 早先只有一个 url 字段，于是这里只能二选一，两种写法都是错的：
+        // 存 /s/{code} → /s/{code} 302 到自己，浏览器转圈到超时；
+        // 存 /files/... → 前端拿到的「分享链接」其实是原图长地址，根本没缩短。
         String code = uniqueCode();
-        String url = properties.getShare().getPublicBaseUrl() + "/s/" + code;
-        ShareLink local = new ShareLink(image.getId(), code, url, ShareLink.Provider.LOCAL);
-        log.info("短链服务不可用，已降级为本地短码 imageId={} code={}", image.getId(), code);
+        String shortUrl = properties.getShare().getPublicBaseUrl() + "/s/" + code;
+        ShareLink local = new ShareLink(image.getId(), code, shortUrl, targetUrl, ShareLink.Provider.LOCAL);
+        log.info("短链服务不可用，已降级为本地短码 imageId={} code={} target={}",
+                image.getId(), code, targetUrl);
         return toResponse(shareLinkRepository.save(local));
     }
 
@@ -140,7 +151,7 @@ public class ShareService {
                 // 只有 url 没有 code：从 URL 尾部取一段作为本地可解析的 code。
                 code = tailSegment(url);
             }
-            return new ShareLink(imageId, code, url, ShareLink.Provider.EXTERNAL);
+            return new ShareLink(imageId, code, url, targetUrl, ShareLink.Provider.EXTERNAL);
         } catch (InterruptedException e) {
             // 中断要恢复标志位，否则线程池里的中断信号会被吞掉。
             Thread.currentThread().interrupt();
@@ -192,6 +203,31 @@ public class ShareService {
     public ShareLink resolve(String code) {
         return shareLinkRepository.findByCode(code)
                 .orElseThrow(() -> new NotFoundException("短链不存在或已失效"));
+    }
+
+    /**
+     * 解析短码该跳到哪 —— {@code /s/{code}} 用它拼 Location 头。
+     *
+     * <p>为什么不直接 {@code link.getTargetUrl()}：加 target_url 这一列之前落库的老数据里，
+     * url 存的可能是 /s/{code} 自己（那次自环 bug 的产物）。deserialize 时那列是 null，
+     * getTargetUrl() 会退回 url，于是老链接照样原地打转。这里对老数据现算一遍能力 URL，
+     * 让已经分享出去的链接**重新可用**，而不是让用户重新点一次分享。</p>
+     */
+    @Transactional(readOnly = true)
+    public String resolveTargetUrl(String code) {
+        ShareLink link = resolve(code);
+        if (link.hasExplicitTarget()) {
+            return link.getTargetUrl();
+        }
+        Image image = imageRepository.findById(link.getImageId())
+                .orElseThrow(() -> new NotFoundException("短链对应的图片已被删除"));
+        return capabilityUrl(image);
+    }
+
+    /** 图片的能力 URL（匿名可读）—— 分享跳转目标与分享面板展示都统一走这里。 */
+    private String capabilityUrl(Image image) {
+        return properties.getShare().getPublicBaseUrl()
+                + "/files/" + image.getStoragePath() + "_original.jpg?size=original";
     }
 
     private ShareResponse toResponse(ShareLink link) {
