@@ -1,0 +1,33 @@
+# 测试专用配置：每次跑测试用独立的临时目录 + 内存库，互不污染，也不碰 ./data。
+#
+# 为什么 storage-root 用 target/test-storage 而不是 /tmp：
+# Windows 上 java.io.tmpdir 有时在受限目录；固定到 target/ 下能跟着 mvn clean 一起清掉。
+
+spring:
+  datasource:
+    # 内存库，名字带随机后缀由 Spring 的 random value 提供不了，所以直接用固定名 +
+    # create-drop（每次启动重建）。测试是串行跑的，不会互相干扰。
+    url: jdbc:h2:mem:gallery-test;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+
+gallery:
+  storage-root: ./target/test-storage
+  jwt:
+    secret: test-secret-key-that-is-long-enough-for-hs256-at-least-32-bytes
+    ttl: 1h
+  share:
+    # 指向一个几乎肯定没人监听的端口，让测试**永远走降级分支**——
+    # 这正是要验证的行为，而且不能依赖测试机上 8082 有没有被占用。
+    endpoint: http://127.0.0.1:59382/api/links
+    connect-timeout-ms: 200
+    read-timeout-ms: 400
+    public-base-url: http://127.0.0.1:0
+  upload:
+    max-bytes: 10485760
+
+logging:
+  level:
+    root: WARN
+    com.fzl.gallery: INFO

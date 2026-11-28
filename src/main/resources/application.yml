@@ -1,0 +1,69 @@
+server:
+  port: 8083
+  # 关掉错误页里的异常细节和堆栈，避免生产泄露内部信息（错误体由 ApiExceptionHandler 统一给）。
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-binding-errors: never
+
+spring:
+  application:
+    name: cloud-gallery
+
+  datasource:
+    # H2 文件模式 + AUTO_SERVER：允许多进程访问同一个库文件（比如同时跑 jar 和 H2 控制台）。
+    #
+    # 注意这里**不能**加 DB_CLOSE_ON_EXIT=FALSE：H2 2.2.224 起，
+    # AUTO_SERVER=TRUE 与 DB_CLOSE_ON_EXIT=FALSE 不能同时出现，否则启动时报
+    #   Feature not supported: "AUTO_SERVER=TRUE && DB_CLOSE_ON_EXIT=FALSE" [50100-224]
+    # 然后 Hibernate 因为拿不到连接元数据而报 "Unable to determine Dialect"。
+    # （集成测试用内存库，所以测不出这个坑——必须真跑一次 jar 才会暴露。）
+    url: jdbc:h2:file:./data/gallery;AUTO_SERVER=TRUE
+    driver-class-name: org.h2.Driver
+    username: sa
+    password: ""
+
+  jpa:
+    hibernate:
+      # 用 update 而不是 validate/create：本项目没有迁移工具（Flyway/Liquibase 需要额外依赖
+      # 和版本管理流程），单人单机的图库服务用 update 足够。生产多实例部署前必须换成 Flyway，
+      # 否则两个实例同时 update 会锁表（README 的「上线前必改」里列了这条）。
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: false
+
+  servlet:
+    multipart:
+      # max-file-size 配成略大于业务上限（10MB）：这样 10MB~20MB 的文件能被我们自己的代码
+      # 接住并返回中文的 413 提示；配成严格 10MB 的话，超一点的文件会被容器直接拒掉，
+      # 客户端只能拿到一个 Tomcat 的错误页。
+      max-file-size: 20MB
+      max-request-size: 25MB
+
+  jackson:
+    default-property-inclusion: non_null
+    serialization:
+      write-dates-as-timestamps: false
+
+gallery:
+  storage-root: ./data/storage
+  jwt:
+    # 生产必须用环境变量 GALLERY_JWT_SECRET 覆盖（至少 32 字节）。
+    secret: ${GALLERY_JWT_SECRET:cloud-gallery-dev-secret-please-override-in-production-2026}
+    ttl: 12h
+  share:
+    endpoint: http://127.0.0.1:8082/api/links
+    connect-timeout-ms: 1000
+    read-timeout-ms: 2000
+    public-base-url: http://127.0.0.1:8083
+  upload:
+    max-bytes: 10485760
+
+logging:
+  level:
+    root: INFO
+    com.fzl.gallery: INFO
+    # 想看 SQL 时把它打开（会刷屏，默认关）。
+    org.hibernate.SQL: WARN
