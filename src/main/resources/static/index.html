@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>云图库 · Cloud Gallery</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="top">
+  <a class="brand" href="#/gallery">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M4 5h16a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-6l2 3h-2l-2-3-2 3H8l2-3H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Zm1 2v8h14V7H5Z"/>
+      <circle cx="8.5" cy="9.5" r="1.5"/>
+    </svg>
+    <b>云图库</b>
+  </a>
+
+  <nav class="nav">
+    <a href="#/gallery" data-nav="gallery">全部图片</a>
+    <a href="#/albums" data-nav="albums">相册</a>
+    <a href="#/public" data-nav="public">公开相册</a>
+  </nav>
+
+  <input id="tagSearch" class="tag-search" type="search" placeholder="按标签过滤，如 风景">
+  <button id="uploadBtn" class="btn primary" type="button">上传图片</button>
+
+  <div id="userBox" class="user-box"></div>
+</header>
+
+<main class="wrap">
+  <aside id="side" class="side"></aside>
+  <section id="view" class="view">
+    <div class="skeleton"></div>
+  </section>
+</main>
+
+<!-- 拖拽到页面上传时的全屏提示 -->
+<div id="dropVeil" class="drop-veil"><div>松手上传到云图库</div></div>
+
+<!-- 图片详情 / 大图 -->
+<div id="lightbox" class="lightbox" hidden>
+  <div class="lb-body">
+    <button class="lb-close" id="lbClose" type="button" aria-label="关闭">&times;</button>
+    <div class="lb-img"><img id="lbImg" alt=""></div>
+    <div class="lb-meta">
+      <h2 id="lbTitle"></h2>
+      <dl id="lbInfo"></dl>
+      <div id="lbTags" class="tags"></div>
+      <div id="lbActions" class="lb-actions"></div>
+      <div id="lbShare" class="lb-share" hidden></div>
+    </div>
+  </div>
+</div>
+
+<!-- 登录 / 注册 -->
+<div id="authModal" class="modal" hidden>
+  <form class="modal-box" id="authForm">
+    <h2 id="authTitle">登录</h2>
+    <label>用户名或邮箱<input name="identifier" autocomplete="username" required></label>
+    <label>密码<input name="password" type="password" autocomplete="current-password" required></label>
+    <div class="modal-row" data-register hidden>
+      <label>邮箱<input name="email" type="email" autocomplete="email"></label>
+      <label>昵称<input name="displayName" autocomplete="nickname" placeholder="可不填"></label>
+    </div>
+    <p class="modal-err" id="authErr" hidden></p>
+    <div class="modal-foot">
+      <button type="button" class="btn ghost" id="authSwitch">没有账号？去注册</button>
+      <button type="submit" class="btn primary" id="authSubmit">登录</button>
+    </div>
+  </form>
+</div>
+
+<!-- 新建相册 -->
+<div id="albumModal" class="modal" hidden>
+  <form class="modal-box" id="albumForm">
+    <h2>新建相册</h2>
+    <label>相册名<input name="name" maxlength="120" required></label>
+    <label>描述<input name="description" maxlength="500" placeholder="可不填"></label>
+    <label class="check"><input type="checkbox" name="isPublic"> 公开（任何人凭链接可看）</label>
+    <p class="modal-err" id="albumErr" hidden></p>
+    <div class="modal-foot">
+      <button type="button" class="btn ghost" id="albumCancel">取消</button>
+      <button type="submit" class="btn primary">创建</button>
+    </div>
+  </form>
+</div>
+
+<input id="fileInput" type="file" accept="image/*" multiple hidden>
+<div id="toast" class="toast"></div>
+
+<script src="/app.js"></script>
+</body>
+</html>

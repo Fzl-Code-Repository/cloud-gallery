@@ -4,10 +4,13 @@
 相册组织、公开分享、分享短链。**单个 jar + 一个 H2 文件 + 一个目录** 就能跑起来，不依赖
 MySQL / Redis / MinIO。
 
+自带一个零构建前端：打开 `http://127.0.0.1:8083/` 就能用，不用单独起前端服务、不用 npm。
+
 - Spring Boot 3.3.5 / Java 17 / 包名 `com.fzl.gallery` / 端口 **8083**
 - 数据库：H2 文件模式（`./data/gallery.mv.db`）
 - 文件：本地磁盘 `./data/storage/<yyyymm>/<uuid>_{thumb,medium,original}.jpg`
 - 鉴权：JWT（HS384，jjwt 0.12.6）+ BCrypt 密码哈希
+- 前端：`src/main/resources/static/`（`index.html` + `style.css` + `app.js`，原生 ES2020 + hash 路由，零依赖）
 
 ---
 
@@ -356,6 +359,29 @@ bash verify/e2e.sh          # 22 项断言
 > `HttpURLConnection`，**不支持 PATCH**（会抛 `Invalid HTTP method: PATCH`），而且会自动
 > 跟随 302（把 `GET /s/{code}` 的断言搞乱）。改用 `JdkClientHttpRequestFactory` 两个问题一起解决。
 
+### 前端真浏览器验收（`verify/e2e-ui.mjs`）
+
+接口通了不等于用户能用。这份脚本用 CDP 驱动一个真的无头 Chrome，只断言「人看得见、点得动」的事：
+
+```bash
+node verify/e2e-ui.mjs      # 25 项断言
+# === 25 / 25 通过 ===
+```
+
+覆盖：首页能开 → **弹窗默认不可见** → 真实表单登录 → 空态引导 → 真的走 multipart 上传一张现场画的 PNG
+→ 卡片出现在网格 → 缩略图 `naturalWidth > 0`（不是坏图）→ 点开大图、原图能显示、元信息齐全
+→ 生成分享链接、短码能 302 → 关得掉大图 → 建相册、侧栏立刻可见、**建完弹窗自动关闭**
+→ 相册页列出相册 → 样式表真的生效（查 computed `background-image` 有没有渐变）
+→ 桌面/移动端都没有横向溢出 → 无未捕获 JS 报错。
+
+写这份脚本抓出了三个真 bug，都是接口测试完全看不出来的：
+
+| 现象 | 根因 |
+|---|---|
+| 整页被一个弹窗盖住，一片黑 | `.modal { display: grid }` 是作者样式，优先级压过 `[hidden]` 的 UA `display:none` —— 得显式写 `.modal[hidden] { display: none }` |
+| 一打开就被弹登录框 | 未登录时请求 `/api/images` 得到 401，而统一的 401 处理器会自动弹登录框。改成该处 `silent401` + 自己给空态 |
+| 截图是旧的 | 在 `Runtime.evaluate` 里调 `location.reload()` 后立刻截图，拿到的可能还是旧帧。改用 `Page.navigate` 再等明确的 DOM 条件 |
+
 ---
 
 ## 八、目录树
@@ -367,7 +393,8 @@ cloud-gallery/
 ├── .gitignore
 ├── README.md
 ├── verify/
-│   └── e2e.sh               # 真机端到端验收（22 项断言，跑在已部署进程上）
+│   ├── e2e.sh               # 接口级真机验收（22 项断言，跑在已部署进程上）
+│   └── e2e-ui.mjs           # 前端真浏览器验收（25 项断言，CDP 驱动）
 └── src/
     ├── main/
     │   ├── java/com/fzl/gallery/
@@ -380,7 +407,9 @@ cloud-gallery/
     │   │   ├── security/    JwtService, AuthInterceptor, AuthPrincipal(+Resolver), CurrentUser
     │   │   ├── error/       7 个异常 + 基类 GalleryException
     │   │   └── web/         6 个 Controller + ApiExceptionHandler + dto/（14 个 DTO）
-    │   └── resources/application.yml
+    │   └── resources/
+    │       ├── application.yml
+    │       └── static/      index.html + style.css + app.js（零构建前端）
     └── test/
         ├── java/com/fzl/gallery/  ImageGalleryIntegrationTest, ShareExternalIntegrationTest
         └── resources/application-test.yml

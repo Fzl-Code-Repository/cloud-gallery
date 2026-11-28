@@ -6,6 +6,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.web.method.support.HandlerMethodArgumentResolver;
 import org.springframework.web.servlet.config.annotation.CorsRegistry;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
+import org.springframework.web.servlet.config.annotation.ViewControllerRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 import com.fzl.gallery.security.AuthInterceptor;
@@ -40,6 +41,18 @@ public class WebConfig implements WebMvcConfigurer {
                         // 公开浏览：相册与分享跳转。这两个路径下没有任何写操作。
                         "/api/public/**",
                         "/s/**");
+    }
+
+    /**
+     * 前端单页的静态资源。
+     *
+     * <p>拦截器只挂在 /api/** 上，所以 /index.html、/app.js、/style.css 本来就不经过鉴权；
+     * 这里额外做的是「根路径直接给首页」——否则用户打开 http://host:8083/ 会看到 404，
+     * 得自己猜后面要加 /index.html。</p>
+     */
+    @Override
+    public void addViewControllers(ViewControllerRegistry registry) {
+        registry.addViewController("/").setViewName("forward:/index.html");
     }
 
     @Override
