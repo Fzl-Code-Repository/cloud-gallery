@@ -10,6 +10,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.fzl.gallery.service.ImageService;
 import com.fzl.gallery.service.ShareService;
+import com.fzl.gallery.storage.StorageService;
 import com.fzl.gallery.web.dto.HealthResponse;
 
 /**
@@ -20,10 +21,13 @@ public class MiscController {
 
     private final ImageService imageService;
     private final ShareService shareService;
+    private final StorageService storageService;
 
-    public MiscController(ImageService imageService, ShareService shareService) {
+    public MiscController(ImageService imageService, ShareService shareService,
+                          StorageService storageService) {
         this.imageService = imageService;
         this.shareService = shareService;
+        this.storageService = storageService;
     }
 
     /**
@@ -38,7 +42,9 @@ public class MiscController {
         long images = imageService.countAll();
         // 这里故意用 sum(bytes)*3 的近似值之外的精确值：直接数存储层。
         long storageBytes = imageService.storageBytes();
-        return new HealthResponse("ok", images, storageBytes);
+        // storageIssue 非空 = 存储层初始化/探测失败（例如 COS 桶不可达），必须在这里暴露而不是沉默。
+        return new HealthResponse("ok", images, storageBytes,
+                storageService.describeRoot(), storageService.storageIssue());
     }
 
     /**

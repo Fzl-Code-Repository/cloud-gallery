@@ -9,6 +9,7 @@ import java.util.Optional;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
 import com.fzl.gallery.config.GalleryProperties;
@@ -30,6 +31,8 @@ import com.fzl.gallery.error.StorageException;
  * </ol>
  */
 @Component
+@ConditionalOnProperty(prefix = "gallery.storage", name = "provider",
+        havingValue = "local", matchIfMissing = true)
 public class LocalDiskStorage implements StorageService {
 
     private static final Logger log = LoggerFactory.getLogger(LocalDiskStorage.class);

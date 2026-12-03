@@ -1,5 +1,6 @@
 package com.fzl.gallery.web;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.Optional;
 
@@ -7,6 +8,7 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -78,6 +80,20 @@ public class FileController {
         // 这里按 size 重写后缀（前提是路径里确实带已知后缀）。
         ImageSize requested = ImageSize.fromCode(size);
         String key = rewriteSizeSuffix(decoded, requested);
+
+        // COS 这类对象存储可以给出带签名的临时直链：302 过去，让流量走 CDN/桶侧，
+        // 应用只负责「认路」。签名有效期由 gallery.cos.presign-ttl-seconds 控制（默认 24h），
+        // 跳转本身必须 no-store——否则签名过期后缓存还在带人跳死链。
+        Optional<String> presigned = storageService.presignedGetUrl(key);
+        if (presigned.isPresent()) {
+            if (!storageService.exists(key)) {
+                throw new NotFoundException("文件不存在");
+            }
+            return ResponseEntity.status(HttpStatus.FOUND)
+                    .location(URI.create(presigned.get()))
+                    .cacheControl(CacheControl.noStore())
+                    .build();
+        }
 
         Optional<byte[]> content = storageService.read(key);
         if (content.isEmpty()) {

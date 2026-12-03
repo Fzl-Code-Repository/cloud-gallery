@@ -176,6 +176,38 @@ export GALLERY_JWT_SECRET='…换成你自己的长随机串…'
 #    application.yml → gallery.share.public-base-url
 ```
 
+### 切换到腾讯云 COS 存储（默认仍是本地磁盘）
+
+开关是 `gallery.storage.provider`（环境变量 `GALLERY_STORAGE`），只有 `local` / `cos` 两个值。
+**默认 local，不配任何东西行为与从前完全一致**；切 `cos` 后本地磁盘不会被回落使用——COS 失败就是明确失败。
+
+1. 备凭据（两种途径，环境变量优先、逐项回落文件，见 `.env.example`；**密钥绝不进 git**）：
+
+   ```bash
+   export COS_SECRET_ID=…   export COS_SECRET_KEY=…
+   export COS_BUCKET=…-1300000000   # 桶名含 APPID 后缀
+   export COS_REGION=ap-shanghai
+   # 或写 D:/F-ALL/.secrets/cos.json（可用 COS_CREDENTIALS_FILE 改路径）
+   ```
+
+   缺任何一项，服务**启动即报错并点名缺哪几项**，不会带病上线。
+
+2. 建议桶权限：**私有读写**（不开公共读、不可列举）。读路径由应用出：
+   `/files/**` 在 COS 模式下 302 到带签名的临时直链（有效期 `gallery.cos.presign-ttl-seconds`，默认 24h），
+   对象永远不需要公开。
+
+3. 启动并看健康：`/api/health` 的 `storage` 会显示 `cos://bucket (region)`；
+   启动时探一次 `headBucket`，失败会在 `storageIssue` 字段带出诊断（环节/HTTP 码/RequestId）。
+
+4. key 规则与本地完全相同（`<yyyymm>/<uuid>_<size>.jpg`），历史文件先迁移再切：
+
+   ```bash
+   mvn -q -DskipTests compile org.codehaus.mojo:exec-maven-plugin:3.1.0:java \
+       "-Dexec.mainClass=com.fzl.gallery.tools.LocalToCosMigrator"
+   ```
+
+   幂等（桶里已存在的 key 跳过）、只复制不删除、进度实时打印、失败清单落 `cos-migrate-failures.txt`。
+
 ---
 
 ## 五、curl 示例

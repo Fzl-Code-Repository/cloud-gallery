@@ -27,3 +27,8 @@ verify/*.hdr
 verify/*.jpg
 verify/*.png
 verify/*.out
+
+# COS 凭据相关：永远不入库
+.env
+.secrets/
+cos.json

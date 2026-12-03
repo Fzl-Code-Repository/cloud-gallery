@@ -17,6 +17,11 @@ public class GalleryProperties {
     /** 图片落盘根目录。默认跟 data/ 放一起，方便整个 data/ 一起备份或一起删。 */
     private String storageRoot = "./data/storage";
 
+    /** 存储 provider 开关（local|cos）所在的下层块。 */
+    private final Storage storage = new Storage();
+    /** COS 行为参数。凭据**不在**这里配，只从环境变量或 .secrets/cos.json 读。 */
+    private final Cos cos = new Cos();
+
     private final Jwt jwt = new Jwt();
     private final Share share = new Share();
     private final Upload upload = new Upload();
@@ -29,6 +34,14 @@ public class GalleryProperties {
         this.storageRoot = storageRoot;
     }
 
+    public Storage getStorage() {
+        return storage;
+    }
+
+    public Cos getCos() {
+        return cos;
+    }
+
     public Jwt getJwt() {
         return jwt;
     }
@@ -39,6 +52,35 @@ public class GalleryProperties {
 
     public Upload getUpload() {
         return upload;
+    }
+
+    public static class Storage {
+        /** local | cos。默认 local：别人拉了代码不需要任何 COS 凭据就能跑。 */
+        private String provider = "local";
+
+        public String getProvider() {
+            return provider;
+        }
+
+        public void setProvider(String provider) {
+            this.provider = provider;
+        }
+    }
+
+    public static class Cos {
+        /**
+         * 签名 URL 有效期（秒）。/files/** 是能力 URL 语义，前端拿到跳转后的地址即可，
+         * 有效期低于 24h 会让分享出去的页面隔天裂图，所以默认给足 24h。
+         */
+        private long presignTtlSeconds = 86400;
+
+        public long getPresignTtlSeconds() {
+            return presignTtlSeconds;
+        }
+
+        public void setPresignTtlSeconds(long presignTtlSeconds) {
+            this.presignTtlSeconds = presignTtlSeconds;
+        }
     }
 
     public static class Jwt {

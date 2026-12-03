@@ -35,4 +35,20 @@ public interface StorageService {
 
     /** 供健康接口汇报「存储根目录」。LocalDisk 返回绝对路径，S3 返回 bucket 名。 */
     String describeRoot();
+
+    /**
+     * 可选能力：为该 key 生成一个可直接访问的临时签名 URL（对象存储用）。
+     * 返回空表示不支持，调用方应回退到 read() 代理字节——本地磁盘就是这条路径。
+     */
+    default java.util.Optional<String> presignedGetUrl(String key) {
+        return java.util.Optional.empty();
+    }
+
+    /**
+     * 可选能力：存储层自身的健康状态。{@code null} 表示正常；
+     * 非空是最近一次初始化/探测失败的原因，健康接口会原样带出。
+     */
+    default String storageIssue() {
+        return null;
+    }
 }
