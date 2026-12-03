@@ -463,11 +463,63 @@ function renderSide() {
   if (nb) nb.onclick = openAlbumModal;
 }
 
+/* ============ 滚动揭示（渐进增强 + 跳屏扫尾） ============ */
+
+/* IntersectionObserver 只在「相交状态变化」时回调。SPA 里整段换 innerHTML 后，
+   如果用户按 End / 锚点一次跳过一整屏，被跳过的元素从「下方不相交」直接变成
+   「上方不相交」，状态从未变过，回调不会触发，它们会永远停在 opacity:0。
+   所以除了观察，还要在滚动时扫一遍：把仍在视口上方的待揭示元素直接标记为已揭示。 */
+const revealIO = ('IntersectionObserver' in window && !matchMedia('(prefers-reduced-motion: reduce)').matches)
+  ? new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (e.isIntersecting || e.boundingClientRect.bottom < 0) revealIn(e.target);
+      }
+    }, { rootMargin: '0px 0px -6% 0px', threshold: .05 })
+  : null;
+const revealPending = new Set();
+
+function revealIn(el) {
+  if (!revealPending.has(el)) return;
+  el.classList.add('in');
+  revealPending.delete(el);
+  revealIO.unobserve(el);
+}
+
+/** 给 root 内新渲染的 .rv 按文档顺序加 ~45ms 错峰延迟并开始观察。 */
+function watchReveals(root) {
+  if (!revealIO) return;
+  let i = 0;
+  for (const el of root.querySelectorAll('.rv:not(.in)')) {
+    if (revealPending.has(el)) continue;
+    el.style.transitionDelay = Math.min(i++, 8) * 45 + 'ms';
+    revealPending.add(el);
+    revealIO.observe(el);
+  }
+}
+
+if (revealIO) {
+  document.documentElement.classList.add('js-rv');
+  // 视图都是 innerHTML 动态渲染的，用 MutationObserver 统一接管，免得每处渲染都手工调用。
+  new MutationObserver(() => watchReveals(document)).observe(document.body, { childList: true, subtree: true });
+  let sweepTicking = false;
+  window.addEventListener('scroll', () => {
+    if (!revealPending.size || sweepTicking) return;
+    sweepTicking = true;
+    requestAnimationFrame(() => {
+      sweepTicking = false;
+      for (const el of revealPending) {
+        if (el.getBoundingClientRect().bottom < 0) revealIn(el);
+      }
+    });
+  }, { passive: true });
+  watchReveals(document);
+}
+
 /* ============ 视图 ============ */
 
 function imageCard(img) {
   return `
-    <article class="card" data-id="${img.id}">
+    <article class="card rv" data-id="${img.id}">
       <a class="card-thumb" data-open="${img.id}" href="javascript:void 0">
         <img src="${esc(img.urls.thumb)}" alt="${esc(img.title || '')}" loading="lazy">
       </a>
@@ -482,7 +534,7 @@ function imageCard(img) {
 function albumCard(a) {
   const cover = a.images && a.images.length ? a.images[0].urls.thumb : '';
   return `
-    <article class="card album-card">
+    <article class="card album-card rv">
       <a class="card-thumb" href="#/albums/${a.id}">
         ${cover
           ? `<img src="${esc(cover)}" alt="" loading="lazy">`
@@ -497,7 +549,7 @@ function albumCard(a) {
 }
 
 function emptyBox(title, hint) {
-  return `<div class="empty"><b>${esc(title)}</b>${esc(hint || '')}</div>`;
+  return `<div class="empty rv"><b>${esc(title)}</b>${esc(hint || '')}</div>`;
 }
 
 function bindCards(root) {
@@ -533,7 +585,7 @@ async function viewGallery() {
   // 这里显式 silent401 + 自己给空态，用户点了「上传/登录」才弹。
   if (!state.token) {
     view.innerHTML = `
-      <div class="view-head"><h1>全部图片</h1></div>
+      <div class="view-head rv"><h1>全部图片</h1></div>
       ${emptyBox('登录后查看你的图库', '这是一个私人图库：图片只有你自己看得见，分享出去的链接除外')}`;
     setCurrent([]);
     return;
@@ -547,7 +599,7 @@ async function viewGallery() {
     if (ex.status === 401) {
       logout(false);
       view.innerHTML = `
-        <div class="view-head"><h1>全部图片</h1></div>
+        <div class="view-head rv"><h1>全部图片</h1></div>
         ${emptyBox('登录已过期', '请重新登录后再看')}`;
       return;
     }
@@ -557,7 +609,7 @@ async function viewGallery() {
   setCurrent(items);
 
   view.innerHTML = `
-    <div class="view-head">
+    <div class="view-head rv">
       <h1>${state.tag ? `标签「${esc(state.tag)}」` : '全部图片'}</h1>
       <span class="sub">${data.total || 0} 张${state.tag ? ' · <a href="#/gallery" id="clearTag" style="color:var(--accent)">清除过滤</a>' : ''}</span>
     </div>
@@ -580,7 +632,7 @@ async function viewAlbums() {
   await loadAlbums();
   const list = state.albums;
   view.innerHTML = `
-    <div class="view-head"><h1>我的相册</h1><span class="sub">${list.length} 个</span></div>
+    <div class="view-head rv"><h1>我的相册</h1><span class="sub">${list.length} 个</span></div>
     ${list.length
       ? `<div class="grid">${list.map(albumCard).join('')}</div>`
       : emptyBox('还没有相册', '点左边「+ 新建相册」，或直接在侧栏建一个')}`;
@@ -594,7 +646,7 @@ async function viewAlbum(id) {
   setCurrent(items);
 
   view.innerHTML = `
-    <div class="view-head">
+    <div class="view-head rv">
       <h1>${esc(a.name)}</h1>
       <span class="sub">${a.imageCount || 0} 张${a.isPublic ? ' · <span class="badge-public">公开</span>' : ''}</span>
     </div>
@@ -612,8 +664,8 @@ async function viewPublic() {
   // 没有「公开相册列表」接口，只能靠已知 slug 直接访问单个；
   // 这里给用户一个输 slug 的入口，比假装有个发现页诚实。
   view.innerHTML = `
-    <div class="view-head"><h1>公开相册</h1></div>
-    <div class="empty" style="text-align:left;max-width:520px;margin:0 auto">
+    <div class="view-head rv"><h1>公开相册</h1></div>
+    <div class="empty rv" style="text-align:left;max-width:520px;margin:0 auto">
       <b>凭链接访问</b>
       <p style="color:var(--fg-dim);margin:10px 0 16px">
         云图库的公开相册是「知道地址就能看」，没有全站发现页。
@@ -637,7 +689,7 @@ async function viewPublic() {
       const items = a.images || [];
       setCurrent(items);
       view.innerHTML = `
-        <div class="view-head"><h1>${esc(a.name)}</h1><span class="sub">${a.imageCount || 0} 张 · 公开</span></div>
+        <div class="view-head rv"><h1>${esc(a.name)}</h1><span class="sub">${a.imageCount || 0} 张 · 公开</span></div>
         ${a.description ? `<p style="margin:-6px 0 16px;color:var(--fg-dim)">${esc(a.description)}</p>` : ''}
         ${items.length
           ? `<div class="grid">${items.map(imageCard).join('')}</div>`

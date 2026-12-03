@@ -22,15 +22,62 @@
 html, body {
   margin: 0;
   padding: 0;
-  background: var(--bg);
   color: var(--fg);
   font: 14px/1.6 system-ui, -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
   -webkit-font-smoothing: antialiased;
+}
+/* 背景只放在 html 上：body 若也铺不透明底色，会把 z-index:-1 的环境光
+   整个盖住（负层画在 body 自身背景之下、html 背景/画布之上）。 */
+html { background: var(--bg); }
+
+/* ---------- 环境光 ---------- */
+/* 两团低透明度辉光缓慢漂移。radial-gradient 本身就是软的，不用 filter: blur()
+   —— 全屏 blur 是每帧重合成的贵操作。 */
+body::before {
+  content: "";
+  position: fixed;
+  inset: -22%;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(46% 38% at 18% 24%, rgba(53, 224, 216, .07), transparent 66%),
+    radial-gradient(42% 34% at 82% 70%, rgba(139, 92, 246, .08), transparent 66%);
+  animation: auraDrift 40s ease-in-out infinite alternate;
+}
+@keyframes auraDrift {
+  from { transform: translate3d(-3%, -2%, 0) scale(1); }
+  to   { transform: translate3d(4%, 3%, 0) scale(1.16); }
 }
 
 a { color: inherit; text-decoration: none; }
 img { display: block; }
 button { font: inherit; }
+
+/* ---------- 进场 / 滚动揭示 ---------- */
+@keyframes riseIn {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: none; }
+}
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes popIn {
+  from { opacity: 0; transform: translateY(14px) scale(.97); }
+  to   { opacity: 1; transform: none; }
+}
+.top { animation: riseIn .5s cubic-bezier(.22, .68, .32, 1) backwards; }
+.wrap { animation: riseIn .55s .08s cubic-bezier(.22, .68, .32, 1) backwards; }
+
+/* 渐进增强：隐藏态只在 JS 确认 IntersectionObserver 可用后才生效（js-rv 由 app.js 挂）。 */
+.js-rv .rv {
+  opacity: 0;
+  transform: translateY(12px);
+  transition: opacity .5s ease, transform .5s cubic-bezier(.22, .68, .32, 1);
+}
+.js-rv .rv.in {
+  opacity: 1;
+  transform: none;
+  /* 揭示完成后把 transform 过渡换回卡片 hover 的节奏，避免抬起动画拖到 0.5s */
+  transition: transform .22s cubic-bezier(.22, .68, .32, 1), box-shadow .22s, border-color .22s, opacity .5s ease;
+}
 
 /* ---------- 顶栏 ---------- */
 
@@ -69,9 +116,10 @@ button { font: inherit; }
   padding: 6px 12px;
   border-radius: 8px;
   color: var(--fg-dim);
-  transition: background .15s, color .15s;
+  transition: background .15s, color .15s, transform .15s;
 }
 .nav a:hover { background: var(--bg-hover); color: var(--fg); }
+.nav a:active { transform: scale(.96); }
 .nav a.on { background: var(--bg-hover); color: var(--fg); }
 
 .tag-search {
@@ -84,9 +132,17 @@ button { font: inherit; }
   border: 1px solid var(--line);
   border-radius: 9px;
   color: var(--fg);
+  caret-color: var(--accent);
   outline: none;
+  transition: border-color .15s, box-shadow .2s, background .2s;
 }
-.tag-search:focus { border-color: var(--accent); }
+/* focus 用光环而不是只换 border：3px 半透明 ring 比 1px 描边显眼得多，
+   同时把底色提亮一档，输入区「亮起来」。 */
+.tag-search:focus {
+  border-color: var(--accent);
+  background: var(--bg-hover);
+  box-shadow: 0 0 0 3px rgba(53, 224, 216, .15);
+}
 .tag-search::placeholder { color: var(--fg-faint); }
 
 .btn {
@@ -98,16 +154,21 @@ button { font: inherit; }
   color: var(--fg);
   cursor: pointer;
   white-space: nowrap;
-  transition: background .15s, border-color .15s, opacity .15s;
+  transition: background .15s, border-color .15s, opacity .15s, transform .12s, box-shadow .2s;
 }
 .btn:hover { background: var(--bg-hover); }
+.btn:active { transform: scale(.97); }
+.btn:focus-visible { box-shadow: 0 0 0 3px rgba(53, 224, 216, .22); }
 .btn.primary {
   background: linear-gradient(96deg, var(--accent), #4bc8f0);
   border-color: transparent;
   color: #04181a;
   font-weight: 600;
 }
-.btn.primary:hover { opacity: .88; }
+.btn.primary:hover {
+  opacity: .92;
+  box-shadow: 0 4px 18px -4px rgba(53, 224, 216, .5);
+}
 .btn.ghost { background: transparent; }
 .btn.danger { color: var(--danger); border-color: rgba(255, 92, 122, .35); }
 .btn:disabled { opacity: .45; cursor: not-allowed; }
@@ -182,9 +243,13 @@ button { font: inherit; }
   border-radius: var(--radius);
   overflow: hidden;
   background: var(--bg-soft);
-  transition: transform .18s, border-color .18s;
+  transition: transform .22s cubic-bezier(.22, .68, .32, 1), border-color .22s, box-shadow .22s;
 }
-.card:hover { transform: translateY(-3px); border-color: #333c55; }
+.card:hover {
+  transform: translateY(-4px);
+  border-color: #333c55;
+  box-shadow: 0 16px 32px -14px rgba(0, 0, 0, .75);
+}
 
 /* aspect-ratio 只对块级盒子生效 —— 这里必须显式 display:block，
    否则（比如用 <a> 做容器时）会被压成 inline，高度塌成 0。 */
@@ -262,6 +327,7 @@ button { font: inherit; }
   padding: 28px;
   background: rgba(4, 6, 10, .9);
   backdrop-filter: blur(8px);
+  animation: fadeIn .2s ease-out;
 }
 
 .lb-body {
@@ -275,6 +341,7 @@ button { font: inherit; }
   border: 1px solid var(--line);
   border-radius: 16px;
   overflow: hidden;
+  animation: popIn .28s cubic-bezier(.22, .68, .32, 1.06);
 }
 
 .lb-img {
@@ -347,6 +414,7 @@ button { font: inherit; }
   padding: 24px;
   background: rgba(4, 6, 10, .82);
   backdrop-filter: blur(6px);
+  animation: fadeIn .18s ease-out;
 }
 
 /* hidden 属性只靠 UA 样式表的 display:none 生效，而上面那句 display:grid
@@ -361,6 +429,7 @@ button { font: inherit; }
   background: var(--bg-soft);
   border: 1px solid var(--line);
   border-radius: 16px;
+  animation: popIn .26s cubic-bezier(.22, .68, .32, 1.06);
 }
 .modal-box h2 { margin: 0 0 18px; font-size: 18px; }
 .modal-box label {
@@ -378,9 +447,16 @@ button { font: inherit; }
   border: 1px solid var(--line);
   border-radius: 9px;
   color: var(--fg);
+  caret-color: var(--accent);
   outline: none;
+  transition: border-color .15s, box-shadow .2s, background .2s;
 }
-.modal-box input:focus { border-color: var(--accent); }
+.modal-box input::placeholder { color: var(--fg-faint); }
+.modal-box input:focus {
+  border-color: var(--accent);
+  background: #0d1017;
+  box-shadow: 0 0 0 3px rgba(53, 224, 216, .15);
+}
 .modal-box label.check {
   display: flex;
   align-items: center;
@@ -405,7 +481,15 @@ button { font: inherit; }
   font-size: 20px;
   font-weight: 600;
 }
-.drop-veil.on { display: grid; }
+.drop-veil.on {
+  display: grid;
+  animation: veilBreathe 1.5s ease-in-out infinite;
+}
+/* 状态呼吸：拖拽上传时内圈辉光缓慢明暗，比边框颜色闪烁安静 */
+@keyframes veilBreathe {
+  0%, 100% { box-shadow: inset 0 0 0 rgba(53, 224, 216, .05); }
+  50% { box-shadow: inset 0 0 120px rgba(53, 224, 216, .16); }
+}
 
 .toast {
   position: fixed;
@@ -465,4 +549,28 @@ button { font: inherit; }
   .brand b { display: none; }
   .user-box .who { display: none; }
   .view-head h1 { font-size: 18px; }
+}
+
+/* 公开相册 slug 输入框（样式内联在 app.js 模板里，focus 态放这里） */
+#slugInput { transition: border-color .15s, box-shadow .2s, background .2s; caret-color: var(--accent); }
+#slugInput:focus {
+  border-color: var(--accent) !important;
+  background: var(--bg-hover);
+  box-shadow: 0 0 0 3px rgba(53, 224, 216, .15);
+}
+
+/* ---------- 无障碍：减少动态 ---------- */
+/* 揭示动画关闭的同时必须让 .rv 显式可见 —— 只压 animation-duration
+   不够，.rv 的隐藏态是 transition + class 驱动的，复位必须落到 opacity/transform 本身。 */
+@media (prefers-reduced-motion: reduce) {
+  body::before { animation: none; }
+  .top, .wrap { animation: none; }
+  .js-rv .rv { opacity: 1 !important; transform: none !important; transition: none !important; }
+  .lightbox, .lb-body, .modal, .modal-box { animation: none; }
+  .drop-veil.on { animation: none; }
+  *, *::before, *::after {
+    transition-duration: 1ms !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }
